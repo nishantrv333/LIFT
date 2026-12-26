@@ -1,8 +1,0 @@
-[build]
-  publish = "dist"
-  command = "npm run build"
-
-[[headers]]
-  for = "/maps/*"
-  [headers.values]
-    Cache-Control = "public, max-age=86400"

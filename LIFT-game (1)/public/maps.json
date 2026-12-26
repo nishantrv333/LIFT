@@ -1,4 +1,0 @@
-[
-  {"id": "square-mile", "name": "Square Mile", "city": "London", "tagline": "A rooftop heist in the real City of London.", "file": "maps/square-mile.json"},
-  {"id": "westminster", "name": "Westminster", "city": "London", "tagline": "A rooftop heist in the real Westminster.", "file": "maps/westminster.json", "waterSide": "east"}
-]
