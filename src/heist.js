@@ -6,30 +6,32 @@ import { glowTexture, AS } from './city.js';
 const FIRMS = ['Halberd Trust', 'Ashcombe & Pryce', 'Greyfriars Vaults', 'Lowell Bullion Co.', 'Corvin Private Bank', 'Whitlock Reserve', 'Thorne & Marsh', 'Kestrel Holdings', 'Aldine Deposit Co.', 'Marchetti Fine Art'];
 const LOOT = ['a case of bearer bonds', 'the Kestrel diamonds', 'twelve gold bars', 'a drive of secret ledgers', 'a stolen Vermeer sketch', 'a tray of rare watches', 'the founder’s ruby', 'a box of old banknotes'];
 
-export function makeJob(city, dayKey) {
-  const r = rng(hashStr('lift:' + dayKey));
+export function makeJob(city, dayKey, mapId = 'square-mile') {
+  const r = rng(hashStr(mapId === 'square-mile' ? 'lift:' + dayKey : `lift:${mapId}:${dayKey}`));
   const B = city.bounds;
   const inner = (b, f) => Math.abs(b.cx) < (B.maxX - B.minX) * f && Math.abs(b.cz) < (B.maxZ - B.minZ) * f;
   const hasAnchors = new Set();
   for (let i = 0; i < city.anchorCount; i++) hasAnchors.add(city.anchors[AS * i + 3]);
 
+  const ok = (b) => !city.noTarget.has(b.id);
   const pick = (list) => {
     const order = list.map((b) => [r(), b]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
     for (const b of order) { const spot = city.roofSpot(b); if (spot) return [b, spot]; }
     return [null, null];
   };
 
-  const targets = city.b.filter((b) => b.maxY >= 24 && b.maxY <= 95 && b.area >= 250 && b.area <= 6000 && inner(b, 0.36) && hasAnchors.has(b.id));
+  const targets = city.b.filter((b) => ok(b) && b.maxY >= 24 && b.maxY <= 95 && b.area >= 250 && b.area <= 6000 && inner(b, 0.36) && hasAnchors.has(b.id));
   const [target, vault] = pick(targets);
 
   const high = r() < 0.5;
-  const far = (b) => { const d = Math.hypot(b.cx - target.cx, b.cz - target.cz); return b.id !== target.id && hasAnchors.has(b.id) && d > 300 && d < 650; };
+  const far = (b) => { const d = Math.hypot(b.cx - target.cx, b.cz - target.cz); return ok(b) && b.id !== target.id && hasAnchors.has(b.id) && d > 300 && d < 650; };
   let [out, exit] = pick(city.b.filter((b) => far(b) && b.area >= 150 && inner(b, 0.45) && (high ? b.maxY >= 110 : b.maxY >= 30 && b.maxY < 80)));
-  if (!out) [out, exit] = pick(city.b.filter((b) => far(b) && b.maxY >= 20));
+  if (!out) [out, exit] = pick(city.b.filter((b) => far(b) && b.maxY >= 20 && inner(b, 0.48)));
+  if (!out) [out, exit] = pick(city.b.filter((b) => ok(b) && b.id !== target.id && hasAnchors.has(b.id) && inner(b, 0.48) && Math.hypot(b.cx - target.cx, b.cz - target.cz) > 150));
 
   const start = city.streetPoint(r, target.cx, target.cz, 150, 240);
   return {
-    dayKey,
+    dayKey, mapId,
     firm: FIRMS[(r() * FIRMS.length) | 0],
     loot: LOOT[(r() * LOOT.length) | 0],
     target, out,

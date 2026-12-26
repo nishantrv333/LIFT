@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { City, buildCityMeshes, AS } from './city.js';
+import { World } from './world.js';
+import { Minimap } from './minimap.js';
 import { Player } from './player.js';
 import { Input } from './input.js';
 import { Heist, makeJob } from './heist.js';
@@ -7,43 +9,28 @@ import { Sound } from './audio.js';
 import { todayKey, jobNumber, prettyDate, store, fmtTime, clamp } from './util.js';
 
 const $ = (id) => document.getElementById(id);
+const minimap = new Minimap($('minimap'));
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 document.body.classList.toggle('touch', isTouch);
 
-const settings = Object.assign({ sound: true, quality: isTouch ? 'saver' : 'high' }, store.get('settings', {}));
+const settings = Object.assign({ sound: true, saver: false }, store.get('settings', {}));
+const quality = settings.saver ? 'saver' : isTouch ? 'balanced' : 'high';
 const sound = new Sound();
 sound.on = settings.sound;
 
 // ---------- renderer & scene ----------
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: settings.quality === 'high', powerPreference: 'high-performance' });
+  renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: quality !== 'saver', powerPreference: 'high-performance' });
 } catch (e) {
   $('loadText').textContent = 'Your browser could not start 3D graphics (WebGL). Try another browser or turn on hardware acceleration.';
   throw e;
 }
-const applyQuality = () => renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, settings.quality === 'high' ? 2 : 1.25));
-applyQuality();
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality === 'high' ? 2 : quality === 'balanced' ? 1.5 : 1));
 
 const scene = new THREE.Scene();
-const HORIZON = 0x1b2140;
-scene.background = skyTexture();
-scene.fog = new THREE.FogExp2(HORIZON, 0.0016);
-const camera = new THREE.PerspectiveCamera(62, 1, 0.3, 1800);
-scene.add(new THREE.HemisphereLight(0xa9b8e8, 0x2a3040, 2.6));
-const moon = new THREE.DirectionalLight(0xc4d2ff, 1.3);
-moon.position.set(-220, 420, 160);
-scene.add(moon);
-
-function skyTexture() {
-  const c = document.createElement('canvas'); c.width = 4; c.height = 256;
-  const g = c.getContext('2d');
-  const gr = g.createLinearGradient(0, 0, 0, 256);
-  gr.addColorStop(0, '#05070f'); gr.addColorStop(0.55, '#121833'); gr.addColorStop(0.8, '#2a2f55'); gr.addColorStop(1, '#3b3557');
-  g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
+const camera = new THREE.PerspectiveCamera(62, 1, 0.3, 3000);
+const world = new World(renderer, scene, camera, quality);
 
 // Face the most open street that still points roughly at the target.
 function openHeading(x, z, tx, tz) {
@@ -67,6 +54,7 @@ function resize() {
   camera.aspect = w / h;
   camera.fov = w < h ? 70 : 60;
   camera.updateProjectionMatrix();
+  world.resize(w, h);
 }
 window.addEventListener('resize', resize);
 resize();
@@ -100,31 +88,32 @@ function toast(msg, secs = 2.6) {
 }
 
 // ---------- loading ----------
-async function load() {
-  const res = await fetch('city.json');
-  if (!res.ok) throw new Error('city.json ' + res.status);
+let maps = [], map = null, cityGroup = null, cityUpdate = () => {};
+const bestKey = (key) => (map.id === 'square-mile' ? 'best:' + key : `best:${map.id}:${key}`);
+
+async function fetchText(url, label) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(url + ' ' + res.status);
   const reader = res.body ? res.body.getReader() : null;
-  let text;
-  if (reader) {
-    const chunks = []; let got = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value); got += value.length;
-      ui.loadText.textContent = `Loading the Square Mile… ${Math.round(got / 1024)} KB`;
-    }
-    const all = new Uint8Array(got); let o = 0;
-    for (const c of chunks) { all.set(c, o); o += c.length; }
-    text = new TextDecoder().decode(all);
-  } else text = await res.text();
-  ui.loadText.textContent = 'Raising 1,100 buildings…';
-  await new Promise((r) => setTimeout(r, 30));
-  const data = JSON.parse(text);
-  city = new City(data);
-  scene.add(buildCityMeshes(city, renderer));
+  if (!reader) return res.text();
+  const chunks = []; let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value); got += value.length;
+    ui.loadText.textContent = `${label} ${Math.round(got / 1024)} KB`;
+  }
+  const all = new Uint8Array(got); let o = 0;
+  for (const c of chunks) { all.set(c, o); o += c.length; }
+  return new TextDecoder().decode(all);
+}
+
+async function load() {
+  maps = JSON.parse(await fetchText('maps.json', 'Loading\u2026'));
   player = new Player(scene);
   player.mesh.visible = player.shadow.visible = false;
-  heist = new Heist(scene, city);
+  ui.loadText.textContent = 'Getting your runner ready\u2026';
+  try { await player.load('assets/runner.glb', 'assets/runner-anims.json', 'assets/runner-plain.glb'); } catch (e) { console.warn('runner model failed, using the simple body', e); }
 
   const ringC = document.createElement('canvas'); ringC.width = ringC.height = 64;
   const g = ringC.getContext('2d');
@@ -136,23 +125,71 @@ async function load() {
   aimSprite.visible = false;
   scene.add(aimSprite);
 
+  const saved = store.get('map', null);
+  await loadMap(maps.find((m) => m.id === saved) || maps[0]);
+}
+
+async function loadMap(m) {
+  state = 'loading';
+  screen('loading');
+  ui.loadText.textContent = `Loading ${m.name}\u2026`;
+  const data = JSON.parse(await fetchText(m.file, `Loading ${m.name}\u2026`));
+  ui.loadText.textContent = `Raising ${data.b.length.toLocaleString()} buildings\u2026`;
+  await new Promise((r) => setTimeout(r, 30));
+  if (cityGroup) {
+    scene.remove(cityGroup);
+    cityGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) { for (const k of ['map', 'emissiveMap']) if (o.material[k]) o.material[k].dispose(); o.material.dispose(); } });
+  }
+  map = m;
+  store.set('map', m.id);
+  city = new City(data);
+  const built = buildCityMeshes(city, renderer, { waterSide: m.waterSide, shadows: quality !== 'saver' });
+  cityGroup = built.group;
+  cityUpdate = built.update;
+  minimap.setCity(city);
+  scene.add(cityGroup);
+  if (heist) heist.city = city; else heist = new Heist(scene, city);
+  $('tag').textContent = `${m.tagline} A new job every day.`;
+  renderMapRow();
   newDay();
   toMenu();
 }
 
+function renderMapRow() {
+  const row = $('maps');
+  row.hidden = maps.length < 2;
+  row.textContent = '';
+  for (const m of maps) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip' + (m.id === map.id ? ' on' : '');
+    b.setAttribute('aria-pressed', String(m.id === map.id));
+    const name = document.createElement('b'); name.textContent = m.name;
+    const where = document.createElement('span'); where.textContent = m.city;
+    b.append(name, where);
+    b.addEventListener('click', () => { if (m.id !== map.id && state === 'menu') { sound.unlock(); sound.play('ui'); loadMap(m).catch(loadFailed); } });
+    row.append(b);
+  }
+}
+
+function loadFailed(e) {
+  console.error(e);
+  ui.loadText.textContent = 'Could not load the map. Check your connection and reload.';
+}
+
 function newDay() {
   const key = todayKey();
-  job = makeJob(city, key);
+  job = makeJob(city, key, map.id);
   heist.start(job);
   const n = jobNumber(key);
-  $('jobTitle').textContent = `Job #${n} · ${prettyDate(key)}`;
+  $('jobTitle').textContent = `Job #${n} \u00b7 ${map.name} \u00b7 ${prettyDate(key)}`;
   $('jobFirm').textContent = job.firm;
   $('jobLoot').textContent = `Lift ${job.loot} from the rooftop vault, ${Math.round(job.target.maxY)} m up.`;
   $('jobOut').textContent = job.exitHigh
     ? `Get out by the helicopter on a tower roof ${Math.round(job.out.maxY)} m up, ${job.dist} m away.`
     : `Get out by the rooftop pickup ${Math.round(job.out.maxY)} m up, ${job.dist} m away.`;
-  const best = store.get('best:' + key, null);
-  $('jobBest').textContent = best ? `Your best today: ${'★'.repeat(best.stars)}${'☆'.repeat(3 - best.stars)} in ${fmtTime(best.time)}` : 'Not tried yet today.';
+  const best = store.get(bestKey(key), null);
+  $('jobBest').textContent = best ? `Your best today: ${'\u2605'.repeat(best.stars)}${'\u2606'.repeat(3 - best.stars)} in ${fmtTime(best.time)}` : 'Not tried yet today.';
 }
 
 // ---------- flow ----------
@@ -171,7 +208,8 @@ function startRun() {
   heist.start(job);
   const face = openHeading(job.start.x, job.start.z, job.vault.x, job.vault.z);
   player.spawn(job.start.x, 0, job.start.z, face);
-  player.mesh.visible = player.shadow.visible = true;
+  player.mesh.visible = true;
+  player.shadow.visible = quality === 'saver'; // real shadows replace the blob
   yaw = face; pitch = 0.38;
   input.reset();
   input.enabled = true;
@@ -192,8 +230,8 @@ function endRun() {
   sound.play(won ? 'won' : 'lost');
   const key = job.dayKey;
   if (won) {
-    const best = store.get('best:' + key, null);
-    if (!best || stars > best.stars || (stars === best.stars && heist.time < best.time)) store.set('best:' + key, { stars, time: heist.time });
+    const best = store.get(bestKey(key), null);
+    if (!best || stars > best.stars || (stars === best.stars && heist.time < best.time)) store.set(bestKey(key), { stars, time: heist.time });
     const days = store.get('days', []);
     if (!days.includes(key)) { days.push(key); store.set('days', days.slice(-60)); }
   }
@@ -218,7 +256,7 @@ function shareText(won, stars) {
   const n = jobNumber(job.dayKey);
   const line = won ? `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}  ${fmtTime(heist.time)}  alert ${Math.round(heist.peak)}%` : `${heist.reason === 'caught' ? 'Busted' : 'Lockdown'} after ${fmtTime(heist.time)}`;
   const url = window.top === window && /^https?:/.test(location.protocol) ? '\n' + location.href.split('#')[0] : '';
-  return `LIFT #${n} · Square Mile\n${line}${url}`;
+  return `LIFT #${n} · ${map.name}\n${line}${url}`;
 }
 
 // ---------- buttons ----------
@@ -252,12 +290,11 @@ for (const id of ['optSound', 'optSound2']) {
 }
 for (const id of ['optSaver', 'optSaver2']) {
   const el = $(id);
-  el.checked = settings.quality === 'saver';
+  el.checked = settings.saver;
   el.addEventListener('change', () => {
-    settings.quality = el.checked ? 'saver' : 'high';
-    for (const o of ['optSaver', 'optSaver2']) $(o).checked = el.checked;
+    settings.saver = el.checked;
     store.set('settings', settings);
-    applyQuality(); resize();
+    location.reload(); // shadows and glow are set up once, so start fresh
   });
 }
 
@@ -378,6 +415,8 @@ function updateHud(dt) {
   beamOn.material.opacity = 0.32 * clamp((hd - 18) / 40, 0, 1);
   setText(ui.markerDist, hd + ' m');
 
+  minimap.draw(performance.now() / 1000, p, yaw, h);
+
   if (toastTimer > 0) { toastTimer -= dt; if (toastTimer <= 0) ui.toast.classList.remove('on'); }
 }
 
@@ -385,8 +424,8 @@ function updateMenu(dt) {
   menuT += dt;
   const a = menuT * 0.05 + 0.6;
   const v = job.vault;
-  camera.position.set(v.x + Math.cos(a) * 200, 165, v.z + Math.sin(a) * 200);
-  camera.lookAt(v.x, -30, v.z);
+  camera.position.set(v.x + Math.cos(a) * 210, 150, v.z + Math.sin(a) * 210);
+  camera.lookAt(v.x, -25, v.z);
   heist.vaultBeam.material.opacity = 0.32;
   heist.vaultRing.scale.setScalar(1 + Math.sin(menuT * 4) * 0.08);
 }
@@ -397,15 +436,15 @@ function frame(ms) {
   lastTime = t;
   if (state === 'play') updatePlay(dt, t);
   else if (state === 'menu' || state === 'loading') { if (city) updateMenu(dt); }
-  if (state !== 'loading' || city) renderer.render(scene, camera);
+  cityUpdate(dt, camera.position, player && state === 'play' ? player.pos : null);
+  if (player && (state === 'play' || state === 'pause' || state === 'result')) world.follow(player.pos, t);
+  else if (job) world.follow(job.vault, t);
+  if (state !== 'loading' || city) world.render();
   requestAnimationFrame(frame);
 }
 
-load().catch((e) => {
-  console.error(e);
-  ui.loadText.textContent = 'Could not load the city. Check your connection and reload.';
-});
+load().catch(loadFailed);
 requestAnimationFrame(frame);
 
 // test hook for automated checks
-window.__lift = { get state() { return state; }, get player() { return player; }, get heist() { return heist; }, get city() { return city; }, get job() { return job; }, start: () => startRun(), aim: () => aimIdx, setYaw: (y, p) => { yaw = y; if (p !== undefined) pitch = p; } };
+window.__lift = { get state() { return state; }, get player() { return player; }, get heist() { return heist; }, get city() { return city; }, get job() { return job; }, get map() { return map; }, maps: () => maps, loadMap: (id) => loadMap(maps.find((m) => m.id === id)), start: () => startRun(), aim: () => aimIdx, setYaw: (y, p) => { yaw = y; if (p !== undefined) pitch = p; } };

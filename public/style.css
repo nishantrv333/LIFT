@@ -21,6 +21,10 @@ h1::after{content:"";display:block;width:44px;height:4px;border-radius:2px;backg
 #loading h1::after{margin:12px auto 0}
 h2{margin:0 0 6px;font-size:34px;line-height:1.05}
 .tag{margin:12px 0 16px;color:var(--dim)}
+.maps{display:flex;gap:8px;margin:-4px 0 14px;overflow-x:auto}
+.chip{flex:1 1 0;min-height:52px;padding:8px 12px;border-radius:14px;display:flex;flex-direction:column;align-items:flex-start;gap:0;text-align:left}
+.chip b{font-size:15px}.chip span{font-size:12px;color:var(--dim)}
+.chip.on{border-color:var(--calm);background:rgba(125,224,211,.12)}
 .job{border:1px solid rgba(125,224,211,.35);border-radius:16px;padding:14px 16px;margin-bottom:16px;background:rgba(125,224,211,.05)}
 .job p{margin:6px 0 0;font-size:15px}
 .small{font-size:13px;color:var(--calm)}
@@ -80,3 +84,12 @@ body:not(.touch) #controls{display:none!important}
   .screen{align-items:center}.panel{max-height:calc(100vh - 32px);overflow:auto}
   h1{font-size:40px}.alert{top:calc(72px + var(--st));left:calc(12px + var(--sl));transform:none;width:min(300px,40vw)}#spotted{top:calc(72px + var(--st));left:auto;right:calc(12px + var(--sr));transform:none}#toast{top:calc(116px + var(--st))}#crack{top:40%}
 }
+/* corner map: under the timer; below the alert bar on narrow screens */
+#minimap{position:absolute;top:calc(64px + var(--st));right:calc(12px + var(--sr));width:150px;height:150px;border-radius:50%;background:rgba(11,13,20,.72);border:2px solid rgba(255,255,255,.22);box-shadow:0 4px 18px rgba(0,0,0,.35);pointer-events:auto;cursor:pointer;touch-action:none;transition:width .18s,height .18s}
+#minimap canvas{display:block;width:100%;height:100%;border-radius:50%}
+#minimap.big{width:240px;height:240px}
+@media (min-width:1000px) and (min-height:640px){#minimap{width:190px;height:190px}#minimap.big{width:320px;height:320px}}
+@media (max-width:699px){#minimap{top:calc(116px + var(--st));width:108px;height:108px}#minimap.big{width:200px;height:200px}#spotted{top:calc(236px + var(--st))}#toast{top:calc(272px + var(--st))}}
+@media (max-height:420px){#minimap{width:112px;height:112px}#minimap.big{width:170px;height:170px}}
+@media (prefers-reduced-motion:reduce){#minimap{transition:none}}
+
