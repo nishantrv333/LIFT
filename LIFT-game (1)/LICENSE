@@ -1,0 +1,22 @@
+Copyright (c) 2026 NV Games. All rights reserved.
+
+This source code is made available for viewing only.
+
+You may look at the code and play the game.
+
+You may not copy, modify, publish, distribute, sell or reuse any part of
+this code or the game, in whole or in part, without written permission
+from the copyright holder.
+
+No license of any kind is granted by making this code publicly visible.
+
+The map files in public/maps are not covered by the paragraphs above.
+They are made from OpenStreetMap data, (c) OpenStreetMap contributors, and are
+available under the Open Database License (ODbL) 1.0:
+https://opendatacommons.org/licenses/odbl/1-0/
+
+The runner model and animations in public/assets come from Adobe Mixamo and
+are used under Adobe's terms for Mixamo. They are not covered by this licence
+and may not be extracted or redistributed on their own.
+
+For permission requests, contact the copyright holder.
